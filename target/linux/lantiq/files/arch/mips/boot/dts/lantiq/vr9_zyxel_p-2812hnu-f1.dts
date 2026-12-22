@@ -58,9 +58,35 @@
 				label = "kernel";
 				reg = <0x60000 0x500000>;
 			};
+			/* UBI stok config/MRD öncesinde biter. 0x7420000+ silinmez. */
 			partition@560000 {
 				label = "ubi";
-				reg = <0x560000 0x7aa0000>;
+				reg = <0x560000 0x6ec0000>;
+			};
+			partition@7420000 {
+				label = "config";
+				reg = <0x7420000 0xaa0000>;
+				read-only;
+			};
+			partition@7ec0000 {
+				label = "romd";
+				reg = <0x7ec0000 0x40000>;
+				read-only;
+			};
+			partition@7f00000 {
+				label = "mrd_cert1";
+				reg = <0x7f00000 0x40000>;
+				read-only;
+			};
+			partition@7f40000 {
+				label = "mrd_cert2";
+				reg = <0x7f40000 0x40000>;
+				read-only;
+			};
+			partition@7f80000 {
+				label = "reserved";
+				reg = <0x7f80000 0x80000>;
+				read-only;
 			};
 		};
 	};
@@ -70,6 +96,13 @@
 	wifi@e,0 {
 		compatible = "pci1814,3062";
 		reg = <0x7000 0 0 0 0>;
+		/*
+		 * RT3062 cal stokta ayrı nvmem hücresi değil (rootfs
+		 * RT3062_PCI_LNA_2T2R_V1_0.bin). nvmem-cells = "eeprom"
+		 * bağlanamaz; sürücü /lib/firmware/RT3062.eeprom yükler.
+		 * SSID/PSK/MAC mrd_cert1 LZMA XML'den
+		 * 95-p2812-mrd-import ile okunur (DTS parse edemez).
+		 */
 		ralink,eeprom = "RT3062.eeprom";
 	};
 };

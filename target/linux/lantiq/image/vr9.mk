@@ -35,7 +35,7 @@ define Device/arcadyan_vgv7510kw22-brn
   SIGNATURE := BRNDA6431
   MAGIC := 0x12345678
   CRC32_POLY := 0x04c11db7
-  DEVICE_PACKAGES := kmod-rt2800-pci wpad-basic-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
+  DEVICE_PACKAGES := kmod-rt2800-pci wpad-mesh-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
 	kmod-ltq-vmmc xrx200-rev1.1-phy22f-firmware xrx200-rev1.2-phy22f-firmware
   SUPPORTED_DEVICES += VGV7510KW22BRN
 endef
@@ -50,7 +50,7 @@ define Device/arcadyan_vgv7510kw22-nor
   DEVICE_ALT0_MODEL := Box 6431
   DEVICE_ALT0_VARIANT := NOR
   IMAGE_SIZE := 15232k
-  DEVICE_PACKAGES := kmod-rt2800-pci wpad-basic-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
+  DEVICE_PACKAGES := kmod-rt2800-pci wpad-mesh-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
 	kmod-ltq-vmmc xrx200-rev1.1-phy22f-firmware xrx200-rev1.2-phy22f-firmware
   SUPPORTED_DEVICES += VGV7510KW22NOR
 endef
@@ -69,7 +69,7 @@ define Device/arcadyan_vgv7519-brn
   SIGNATURE := 5D00008000
   MAGIC := 0x12345678
   CRC32_POLY := 0x2083b8ed
-  DEVICE_PACKAGES := kmod-rt2800-pci wpad-basic-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
+  DEVICE_PACKAGES := kmod-rt2800-pci wpad-mesh-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
 	kmod-ltq-vmmc xrx200-rev1.1-phy11g-firmware xrx200-rev1.2-phy11g-firmware
   SUPPORTED_DEVICES += VGV7519BRN
 endef
@@ -84,7 +84,7 @@ define Device/arcadyan_vgv7519-nor
   DEVICE_ALT0_MODEL := Experiabox 8
   DEVICE_ALT0_VARIANT := NOR
   IMAGE_SIZE := 15360k
-  DEVICE_PACKAGES := kmod-rt2800-pci wpad-basic-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
+  DEVICE_PACKAGES := kmod-rt2800-pci wpad-mesh-mbedtls kmod-usb-dwc2 kmod-ltq-tapi \
 	kmod-ltq-vmmc xrx200-rev1.1-phy11g-firmware xrx200-rev1.2-phy11g-firmware
   SUPPORTED_DEVICES += VGV7519NOR
 endef
@@ -361,14 +361,14 @@ TARGET_DEVICES += lantiq_easy80920-nor
 
 define Device/zyxel_p-2812hnu-f1
   $(Device/NAND)
-  DEVICE_COMPAT_VERSION := 2.0
-  DEVICE_COMPAT_MESSAGE := kernel and ubi partitions had to be resized. \
-  Upgrade manually using initramfs, and change u-boot environment to load 5MiB for uImage.
+  DEVICE_COMPAT_VERSION := 3.0
+  DEVICE_COMPAT_MESSAGE := UBI shrunk so stock config/mrd_cert partitions are kept. \
+  Upgrade via initramfs (do NOT nand erase.chip). U-Boot nboot still 5MiB from 0x60000.
   DEVICE_VENDOR := Zyxel
   DEVICE_MODEL := P-2812HNU
   DEVICE_VARIANT := F1
   BOARD_NAME := P2812HNUF1
-  DEVICE_PACKAGES := kmod-rt2800-pci wpad-basic-mbedtls kmod-usb-dwc2 \
+  DEVICE_PACKAGES := kmod-rt2800-pci wpad-mesh-mbedtls kmod-usb-dwc2 \
 	kmod-usb-ledtrig-usbport xrx200-rev1.1-phy11g-firmware \
 	xrx200-rev1.2-phy11g-firmware
   KERNEL_SIZE := 5120k
@@ -383,7 +383,7 @@ define Device/zyxel_p-2812hnu-f3
   DEVICE_MODEL := P-2812HNU
   DEVICE_VARIANT := F3
   BOARD_NAME := P2812HNUF3
-  DEVICE_PACKAGES := kmod-rt2800-pci wpad-basic-mbedtls kmod-usb-dwc2 \
+  DEVICE_PACKAGES := kmod-rt2800-pci wpad-mesh-mbedtls kmod-usb-dwc2 \
 	xrx200-rev1.1-phy11g-firmware xrx200-rev1.2-phy11g-firmware
   KERNEL_SIZE := 2048k
   SUPPORTED_DEVICES += P2812HNUF3

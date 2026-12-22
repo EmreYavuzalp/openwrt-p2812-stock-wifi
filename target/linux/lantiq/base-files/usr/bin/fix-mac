@@ -1,0 +1,69 @@
+#!/bin/sh
+# fix-mac <AA:BB:CC:DD:EE:FF>
+#
+# Nadiren MRD cert'inde MAC olmayan bir P-2812 unitesinde MAC dummy
+# (00:01:02:03:04:05 gibi Lantiq varsayilani) gelir. Bu arac gercek MAC'i
+# (cihaz etiketinden) HEM u-boot-env "ethaddr"e (kalici, factory-reset'e dayanir;
+# DTS bunu eth0=+0 / ppe/dsl0=+1 turetir) HEM de uci'ye yazar.
+#
+# NOT: ethaddr dummy iken ilk boot olduysa config_generate dsl0/br-lan macaddr'ini
+# dummy degerle uci'ye PINLER; sadece ethaddr'i degistirmek dsl0'i duzeltmez
+# (pinli deger / DSL driver kalir). Bu yuzden burada uci macaddr'lari da ACIKCA
+# gercek degere set edilir (MRD import ile ayni sema: LAN=+0, WAN=+1, WiFi=+4).
+# WiFi RT3062 EEPROM sabit oldugundan zaten ethaddr'dan turemez -> uci sart.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+mac="$1"
+echo "$mac" | grep -qiE '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' || {
+	echo "Kullanim: fix-mac AA:BB:CC:DD:EE:FF"
+	echo "  (cihaz etiketindeki gercek MAC adresini gir)"
+	exit 1
+}
+mac=$(echo "$mac" | tr 'A-F' 'a-f')
+
+command -v fw_setenv >/dev/null 2>&1 || { echo "HATA: fw_setenv yok (uboot-envtools kurulu mu?)"; exit 1; }
+[ -f /etc/fw_env.config ] || { echo "HATA: /etc/fw_env.config yok"; exit 1; }
+
+. /lib/functions.sh 2>/dev/null
+. /lib/functions/system.sh 2>/dev/null
+mac_wan=$(macaddr_add "$mac" 1)
+mac_wifi=$(macaddr_add "$mac" 4)
+
+cur=$(fw_printenv ethaddr 2>/dev/null | sed 's/^ethaddr=//')
+echo "Mevcut ethaddr: ${cur:-yok}"
+
+# --- 1) u-boot-env ethaddr (kalici, factory-reset'e dayanir) ---
+fw_setenv ethaddr "$mac" || { echo "HATA: fw_setenv basarisiz"; exit 1; }
+
+# --- 2) network uci: LAN=mac, WAN=mac+1, br-lan device=mac, dsl0 device=mac+1 ---
+# (config_generate'in dummy'de pinledigi macaddr'lari ezer; dsl0 = Superonline WAN)
+config_load network
+_fix_dev() {
+	local s="$1" n
+	config_get n "$s" name
+	case "$n" in
+		br-lan) uci -q set network."$s".macaddr="$mac" ;;
+		dsl0)   uci -q set network."$s".macaddr="$mac_wan" ;;
+	esac
+}
+config_foreach _fix_dev device
+uci -q set network.lan.macaddr="$mac"
+uci -q set network.wan.macaddr="$mac_wan"
+uci -q commit network
+
+# --- 3) WiFi = mac+4 (RT3062 EEPROM sabit; ethaddr'dan turemez) ---
+if [ -n "$mac_wifi" ] && [ -e /etc/config/wireless ]; then
+	for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+		uci -q set wireless."$s".macaddr="$mac_wifi"
+	done
+	uci -q commit wireless
+fi
+
+echo ""
+echo "OK yazildi:"
+echo "    ethaddr (u-boot) = $mac"
+echo "    LAN / br-lan     = $mac"
+echo "    WAN / dsl0       = $mac_wan"
+echo "    WiFi             = ${mac_wifi:-degistirilmedi}"
+echo ""
+echo "Uygulamak icin simdi:  reboot"

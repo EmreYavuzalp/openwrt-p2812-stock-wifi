@@ -1,0 +1,22 @@
+#!/bin/sh
+# Zyxel P-2812: u-boot-env erisim tanimi (/etc/fw_env.config).
+#
+# DTS tum MAC'leri u-boot-env "ethaddr"den turetir (LAN=+0, WAN=+1). Nadiren
+# MRD cert'inde MAC bulunmayan bir unitede MAC dummy (Lantiq varsayilani) gelir;
+# o zaman elle 'fix-mac <MAC>' calistirilip ethaddr yazilabilsin diye fw_setenv/
+# fw_printenv'in dogru partition'i gormesi gerekir.
+#
+# Tek (redundant degil) env: mtd "u-boot-env", offset 0, env-size 0x2000,
+# sektor 0x20000 (donanimdan dogrulandi).
+
+case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+	zyxel,p-2812hnu-f1|zyxel,p-2812hnu-f3|zyxel,p-2812hnu-fx|P2812HNUF1) ;;
+	*) exit 0 ;;
+esac
+
+idx=$(sed -n 's/^mtd\([0-9][0-9]*\):.*"u-boot-env".*/\1/p' /proc/mtd | head -1)
+[ -n "$idx" ] || exit 0
+
+printf '# MTD device\tOffset\tEnv.size\tSector size\n/dev/mtd%s\t0x0\t0x2000\t0x20000\n' "$idx" > /etc/fw_env.config
+
+exit 0

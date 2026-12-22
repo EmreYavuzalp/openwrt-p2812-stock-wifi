@@ -363,7 +363,7 @@ config BUSYBOX_DEFAULT_BZCAT
 	default n
 config BUSYBOX_DEFAULT_UNLZMA
 	bool
-	default n
+	default y
 config BUSYBOX_DEFAULT_LZCAT
 	bool
 	default n

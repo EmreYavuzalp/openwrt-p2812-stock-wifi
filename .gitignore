@@ -35,3 +35,9 @@ git-src
 .cproject
 .ccache
 .vscode*
+
+# P2812 dev dumps (buyuk, tracked degil)
+/stok-dump/
+/stok-dump-gercek/
+/p2812-mtd/
+/RT3062.eeprom

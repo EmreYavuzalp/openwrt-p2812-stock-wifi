@@ -1,0 +1,8 @@
+# Put your custom commands here that should be executed once
+# the system init finished. By default this file does nothing.
+
+# Zyxel P2812 (RT3062): PCI Wi-Fi bazen ilk boot'ta enumerate olmuyor;
+# PCI rescan tetikle ki rt2800pci cihazı görüp WiFi çalışsın.
+echo 1 > /sys/bus/pci/rescan
+
+exit 0

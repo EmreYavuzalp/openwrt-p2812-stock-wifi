@@ -1,0 +1,181 @@
+#!/bin/sh
+# Zyxel P-2812HNU-F1: stok MRD_CERT (LZMA XML) -> MAC + WiFi SSID/PSK.
+#
+# DTS nvmem SSID/şifre okuyamaz (MRD tag 0x60 LZMA+XML). Bu script ilk boot'ta
+# mrd_cert1 / mrd_cert2 okur, TLV parse + unlzma, WLANConfiguration'dan
+# canlı SSID/WPA ve First MAC'i alır.
+#
+# EEPROM flash'ta ayrı hücre değil; rt2800 /lib/firmware/RT3062.eeprom kullanır.
+
+case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+	zyxel,p-2812hnu-f1|P2812HNUF1) ;;
+	*) exit 0 ;;
+esac
+
+. /lib/functions.sh
+. /lib/functions/system.sh
+
+be32() {
+	local hex
+	hex=$(hexdump -v -n 4 -s "$2" -e '4/1 "%02x"' "$1" 2>/dev/null)
+	[ -n "$hex" ] || return 1
+	echo $((0x$hex))
+}
+
+lzma_decode() {
+	if command -v unlzma >/dev/null 2>&1; then
+		unlzma -c
+	elif command -v xz >/dev/null 2>&1; then
+		xz -dc --format=lzma
+	else
+		return 1
+	fi
+}
+
+mrd_xml_from_part() {
+	local part="$1" out="$2"
+	local off=0 size tag len
+
+	[ -e "$part" ] || return 1
+	size=$(wc -c < "$part" 2>/dev/null | tr -d ' ')
+	[ -n "$size" ] && [ "$size" -gt 64 ] 2>/dev/null || return 1
+
+	while [ "$off" -lt 131072 ]; do
+		tag=$(be32 "$part" "$off") || break
+		len=$(be32 "$part" "$((off + 4))") || break
+		[ -n "$tag" ] && [ -n "$len" ] || break
+		[ "$len" -gt 200000 ] && break
+		[ "$tag" -gt 4096 ] && break
+		if [ "$tag" -eq 96 ] && [ "$len" -gt 64 ]; then
+			dd if="$part" bs=1 skip="$((off + 8))" count="$len" 2>/dev/null \
+				| lzma_decode > "$out" 2>/dev/null
+			if grep -q '<WLANConfiguration>' "$out" 2>/dev/null; then
+				return 0
+			fi
+		fi
+		off=$((off + 8 + len))
+		[ "$len" -eq 0 ] && [ "$tag" -eq 0 ] && break
+	done
+	return 1
+}
+
+xml_ssid() {
+	sed -n 's/.*<SSID [^>]*>\([^<]*\)<\/SSID>.*/\1/p' "$1" | \
+		grep -v -E '^ZyXEL_[234]$' | grep -v '^$' | head -n 1
+}
+
+xml_key() {
+	sed -n 's/.*<KeyPassphrase [^>]*>\([^<]*\)<\/KeyPassphrase>.*/\1/p' "$1" | \
+		sed '/^$/d' | head -n 1
+}
+
+xml_mac() {
+	local hex colon
+	hex=$(sed -n 's/.*P-2812HNUL\?-F1-\([0-9A-Fa-f]\{12\}\).*/\1/p' "$1" | head -n 1)
+	if [ -z "$hex" ]; then
+		colon=$(sed -n 's/.*<MACAddress [^>]*>\([0-9A-Fa-f:]\{17\}\)<\/MACAddress>.*/\1/p' "$1" | \
+			grep -vi '^00:00:00:00:00:00' | head -n 1)
+		[ -n "$colon" ] && macaddr_canonicalize "$colon" && return 0
+		return 1
+	fi
+	macaddr_canonicalize "$hex"
+}
+
+ssid=
+key=
+mac=
+tmp_xml=$(mktemp)
+
+for name in mrd_cert1 mrd_cert2; do
+	# CHAR device (/dev/mtdN) — ham MTD okuması için doğru; NAND mtdblock uyarısı vermez.
+	mrd_part=$(find_mtd_chardev "$name" 2>/dev/null)
+	[ -z "$mrd_part" ] && mrd_part=$(find_mtd_part "$name" 2>/dev/null)
+	[ -n "$mrd_part" ] && [ -e "$mrd_part" ] || continue
+
+	mrd_xml_from_part "$mrd_part" "$tmp_xml" || continue
+
+	p_ssid=$(xml_ssid "$tmp_xml")
+	p_key=$(xml_key "$tmp_xml")
+	p_mac=$(xml_mac "$tmp_xml" | tr 'A-F' 'a-f')
+
+	if [ -z "$ssid" ] && [ -n "$p_ssid" ]; then
+		ssid="$p_ssid"
+		key="$p_key"
+	fi
+	[ -z "$mac" ] && [ -n "$p_mac" ] && mac="$p_mac"
+	[ -n "$ssid" ] && [ -n "$mac" ] && break
+done
+
+rm -f "$tmp_xml"
+
+# mrd_cert1/2 icinde stok SSID yoksa u-boot-env (wifi_ssid / wifi_psk) fallback'i
+if [ -z "$ssid" ] && command -v fw_printenv >/dev/null 2>&1; then
+	if [ ! -f /etc/fw_env.config ]; then
+		ub_idx=$(sed -n 's/^mtd\([0-9][0-9]*\):.*"u-boot-env".*/\1/p' /proc/mtd | head -n 1)
+		[ -n "$ub_idx" ] && printf '/dev/mtd%s\t0x0\t0x2000\t0x20000\n' "$ub_idx" > /etc/fw_env.config
+	fi
+	if [ -f /etc/fw_env.config ]; then
+		ssid=$(fw_printenv wifi_ssid 2>/dev/null | sed 's/^wifi_ssid=//')
+		[ -n "$ssid" ] && key=$(fw_printenv wifi_psk 2>/dev/null | sed 's/^wifi_psk=//')
+	fi
+fi
+
+[ -n "$ssid" ] || [ -n "$mac" ] || exit 0
+
+# --- MAC: LAN = First MAC, WAN +1, WiFi +4 (8'li Zyxel bloğu) ---
+if echo "$mac" | grep -qE '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$'; then
+	mac_wan=$(macaddr_add "$mac" 1)
+	mac_wifi=$(macaddr_add "$mac" 4)
+
+	config_load network
+	set_dev_mac() {
+		local sect="$1" name
+		config_get name "$sect" name
+		case "$name" in
+			br-lan) uci -q set network."$sect".macaddr="$mac" ;;
+			# dsl0 = Superonline WAN (untagged); config_generate ethaddr dummy
+			# iken dsl0'i dummy+1'e pinler -> burada gercek MAC+1 ile ez.
+			dsl0)   uci -q set network."$sect".macaddr="$mac_wan" ;;
+		esac
+	}
+	config_foreach set_dev_mac device
+	uci -q set network.lan.macaddr="$mac"
+	uci -q set network.wan.macaddr="$mac_wan"
+	uci -q commit network
+fi
+
+# --- WiFi: P2812-OpenWrt_<stok SSID son 4 hane> + stok PSK ---
+[ -n "$ssid" ] || exit 0
+ssid_suf=$(printf '%s' "$ssid" | awk '{print (length($0) > 4 ? substr($0, length($0) - 3) : $0)}')
+[ -n "$ssid_suf" ] && ssid="P2812-OpenWrt_${ssid_suf}"
+[ -e /etc/config/wireless ] || /sbin/wifi config
+[ -e /etc/config/wireless ] || exit 0
+
+changed=0
+setup_iface() {
+	local sect="$1" dev cur
+	config_get dev "$sect" device
+	[ -n "$dev" ] || return 0
+	cur=$(uci -q get wireless."$sect".ssid)
+	case "$cur" in
+		""|OpenWrt) ;;
+		*) return 0 ;;
+	esac
+	uci -q set wireless."$sect".ssid="$ssid"
+	if [ -n "$key" ] && [ "${#key}" -ge 8 ]; then
+		uci -q set wireless."$sect".encryption='psk2'
+		uci -q set wireless."$sect".key="$key"
+	fi
+	[ -n "$mac_wifi" ] && uci -q set wireless."$sect".macaddr="$mac_wifi"
+	uci -q set wireless."$sect".disabled='0'
+	uci -q set wireless."$dev".disabled='0'
+	uci -q set wireless."$dev".country='TR'
+	uci -q set wireless."$dev".htmode='HT20'
+	changed=1
+}
+
+config_load wireless
+config_foreach setup_iface wifi-iface
+[ "$changed" = 1 ] && uci -q commit wireless
+
+exit 0
